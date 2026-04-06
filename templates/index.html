@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MessagePack Decode Demo</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --panel: #ffffff;
+      --text: #17212b;
+      --muted: #5b6b7c;
+      --accent: #1f7aec;
+      --border: #d8e1ec;
+      --binary: #e9f1ff;
+      --decoded: #eefaf0;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 10% 10%, #dbeafe 0%, transparent 40%),
+        radial-gradient(circle at 90% 20%, #d1fae5 0%, transparent 40%),
+        var(--bg);
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 2rem;
+    }
+
+    p {
+      margin: 0 0 24px;
+      color: var(--muted);
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      filter: brightness(0.95);
+    }
+
+    .meta {
+      margin-bottom: 18px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 8px 20px rgba(10, 20, 30, 0.06);
+    }
+
+    .card header {
+      padding: 14px 16px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card.binary header {
+      background: var(--binary);
+    }
+
+    .card.decoded header {
+      background: var(--decoded);
+    }
+
+    pre {
+      margin: 0;
+      padding: 16px;
+      max-height: 460px;
+      overflow: auto;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: #fff;
+    }
+
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>MessagePack API Viewer</h1>
+    <p>This page fetches MessagePack once and also decodes it to JSON on the frontend.</p>
+
+    <div class="controls">
+      <button id="reloadBtn">Reload Data</button>
+    </div>
+
+    <div class="meta" id="meta">Loading...</div>
+
+    <section class="grid">
+      <article class="card binary">
+        <header>Binary Data (application/msgpack)</header>
+        <pre id="binaryOut">Loading binary...</pre>
+      </article>
+
+      <article class="card decoded">
+        <header>Decoded JSON (from MessagePack)</header>
+        <pre id="jsonOut">Decoding...</pre>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const endpoint = "/api/products/";
+    const binaryOut = document.getElementById("binaryOut");
+    const jsonOut = document.getElementById("jsonOut");
+    const meta = document.getElementById("meta");
+    const reloadBtn = document.getElementById("reloadBtn");
+    function decodeMessagePack(bytes) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const textDecoder = new TextDecoder("utf-8");
+      let offset = 0;
+
+      function ensure(size) {
+        if (offset + size > view.byteLength) {
+          throw new Error("Invalid MessagePack payload: unexpected end of input");
+        }
+      }
+
+      function readU8() {
+        ensure(1);
+        const value = view.getUint8(offset);
+        offset += 1;
+        return value;
+      }
+
+      function readU16() {
+        ensure(2);
+        const value = view.getUint16(offset, false);
+        offset += 2;
+        return value;
+      }
+
+      function readU32() {
+        ensure(4);
+        const value = view.getUint32(offset, false);
+        offset += 4;
+        return value;
+      }
+
+      function readI8() {
+        ensure(1);
+        const value = view.getInt8(offset);
+        offset += 1;
+        return value;
+      }
+
+      function readI16() {
+        ensure(2);
+        const value = view.getInt16(offset, false);
+        offset += 2;
+        return value;
+      }
+
+      function readI32() {
+        ensure(4);
+        const value = view.getInt32(offset, false);
+        offset += 4;
+        return value;
+      }
+
+      function readF32() {
+        ensure(4);
+        const value = view.getFloat32(offset, false);
+        offset += 4;
+        return value;
+      }
+
+      function readF64() {
+        ensure(8);
+        const value = view.getFloat64(offset, false);
+        offset += 8;
+        return value;
+      }
+
+      function readString(length) {
+        ensure(length);
+        const start = offset;
+        offset += length;
+        return textDecoder.decode(bytes.subarray(start, start + length));
+      }
+
+      function readBinary(length) {
+        ensure(length);
+        const start = offset;
+        offset += length;
+        return bytes.subarray(start, start + length);
+      }
+
+      function readArray(length) {
+        const arr = new Array(length);
+        for (let i = 0; i < length; i += 1) {
+          arr[i] = readAny();
+        }
+        return arr;
+      }
+
+      function readMap(length) {
+        const obj = {};
+        for (let i = 0; i < length; i += 1) {
+          const key = readAny();
+          obj[String(key)] = readAny();
+        }
+        return obj;
+      }
+
+      function readAny() {
+        const prefix = readU8();
+
+        if (prefix <= 0x7f) {
+          return prefix;
+        }
+        if (prefix >= 0xe0) {
+          return prefix - 0x100;
+        }
+        if ((prefix & 0xe0) === 0xa0) {
+          return readString(prefix & 0x1f);
+        }
+        if ((prefix & 0xf0) === 0x90) {
+          return readArray(prefix & 0x0f);
+        }
+        if ((prefix & 0xf0) === 0x80) {
+          return readMap(prefix & 0x0f);
+        }
+
+        switch (prefix) {
+          case 0xc0:
+            return null;
+          case 0xc2:
+            return false;
+          case 0xc3:
+            return true;
+          case 0xc4:
+            return readBinary(readU8());
+          case 0xc5:
+            return readBinary(readU16());
+          case 0xc6:
+            return readBinary(readU32());
+          case 0xca:
+            return readF32();
+          case 0xcb:
+            return readF64();
+          case 0xcc:
+            return readU8();
+          case 0xcd:
+            return readU16();
+          case 0xce:
+            return readU32();
+          case 0xd0:
+            return readI8();
+          case 0xd1:
+            return readI16();
+          case 0xd2:
+            return readI32();
+          case 0xd9:
+            return readString(readU8());
+          case 0xda:
+            return readString(readU16());
+          case 0xdb:
+            return readString(readU32());
+          case 0xdc:
+            return readArray(readU16());
+          case 0xdd:
+            return readArray(readU32());
+          case 0xde:
+            return readMap(readU16());
+          case 0xdf:
+            return readMap(readU32());
+          default:
+            throw new Error("Unsupported MessagePack prefix: 0x" + prefix.toString(16));
+        }
+      }
+
+      const value = readAny();
+      if (offset !== view.byteLength) {
+        throw new Error("Invalid MessagePack payload: trailing bytes detected");
+      }
+      return value;
+    }
+
+    function toHex(buffer, maxBytes = 512) {
+      const bytes = new Uint8Array(buffer);
+      const length = Math.min(bytes.length, maxBytes);
+      let hex = "";
+      for (let i = 0; i < length; i += 1) {
+        const value = bytes[i].toString(16).padStart(2, "0");
+        hex += value + ((i + 1) % 16 === 0 ? "\n" : " ");
+      }
+      if (bytes.length > maxBytes) {
+        hex += "\n... truncated ...";
+      }
+      return { hex, totalBytes: bytes.length };
+    }
+
+    async function loadData() {
+      binaryOut.textContent = "Loading binary...";
+      jsonOut.textContent = "Decoding...";
+      meta.textContent = "Fetching from " + endpoint;
+
+      try {
+        const binaryRes = await fetch(endpoint, {
+          headers: { Accept: "application/msgpack" },
+        });
+        const binaryBuffer = await binaryRes.arrayBuffer();
+
+        const { hex, totalBytes } = toHex(binaryBuffer);
+        binaryOut.textContent =
+          "Status: " + binaryRes.status + "\n" +
+          "Content-Type: " + (binaryRes.headers.get("content-type") || "unknown") + "\n" +
+          "Total bytes: " + totalBytes + "\n\n" +
+          hex;
+
+        const decoded = decodeMessagePack(new Uint8Array(binaryBuffer));
+        jsonOut.textContent = JSON.stringify(decoded, null, 2);
+
+        meta.textContent = "Loaded successfully at " + new Date().toLocaleTimeString();
+      } catch (error) {
+        meta.textContent = "Request failed";
+        binaryOut.textContent = "Error while loading binary: " + error.message;
+        jsonOut.textContent = "Error while decoding MessagePack: " + error.message;
+      }
+    }
+
+    reloadBtn.addEventListener("click", loadData);
+    loadData();
+  </script>
+</body>
+</html>
